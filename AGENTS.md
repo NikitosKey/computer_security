@@ -20,7 +20,7 @@
 
 ### Issue tracker
 
-Задачи и спецификации хранятся в локальных Markdown-файлах под `.scratch/`. См. `docs/agents/issue-tracker.md`.
+Задачи хранятся в GitHub Issues приватного репозитория, работа — через `gh`. См. `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 

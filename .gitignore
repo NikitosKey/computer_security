@@ -4,7 +4,6 @@ __pycache__/
 .env.*
 !.env.example
 private/
-.scratch/
 *.pcap
 *.pcapng
 *.log
