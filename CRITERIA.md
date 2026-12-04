@@ -10,64 +10,59 @@
 | Атакующий | `10.10.0.66/24` | netns `atk` |
 | Жертва | `10.10.0.10/24` | netns `vic` |
 
-Среда: Colima VM, Ubuntu 24.04 (aarch64), `dsniff 2.4b1`, `tcpdump 4.99`, `mitmproxy 8.1.1`, `SET 8.1.3`, Playwright Chromium. Адреса — лабораторные RFC1918, реальные пользователи и сервисы не задействованы.
+Среда: Colima VM, Ubuntu 24.04 (aarch64); `dsniff 2.4b1` (`arpspoof`), `tcpdump 4.99`, `mitmproxy 8.1.1`, Playwright Chromium, SET 8.1.3. Адреса — лабораторные RFC1918; реальные сервисы и пользователи не задействованы: `instagram.com` направляется на lab-заглушку через `--resolve`/`hosts`.
 
 ```mermaid
 flowchart LR
-  V[vic 10.10.0.10] -- ARP: gateway is-at attacker --> A[atk 10.10.0.66]
-  A -- forwarded traffic --> G[gateway 10.10.0.254]
-  A -. tcpdump / mitmproxy .-> A
-  V -- HTTPS POST --> A
-  A -- decrypted POST --> G
+  V[vic .10] -- "ARP: шлюз = MAC атакующего" --> A[atk .66]
+  A -- "REDIRECT 443→8080" --> M[mitmdump]
+  M -- "upstream" --> G["instagram.com — lab-заглушка .254:443"]
+  M --> L[(MITM_POST лог)]
 ```
 
 ## 2.1 ARP-кеш: отравление `arpspoof`
 
 | Что показать | Чем доказать | Что объяснить | Защита |
 |---|---|---|---|
-| MAC шлюза в кеше жертвы равен MAC атакующего | `ip neigh show 10.10.0.254` на `vic`; `ip link show v-atk` на `atk` | `arpspoof` шлёт поддельные ARP-reply без аутентификации; жертва перезаписывает кеш | Dynamic ARP Inspection, port security, DHCP snooping, статический ARP для шлюза |
-| Атакующий видит чужой ICMP | `tcpdump -i v-atk -n icmp` на `atk` | включён `ip_forward`, поэтому трафик идёт через `atk` | сегментация, шифрование, мониторинг ARP-аномалий |
+| MAC шлюза в кеше жертвы = MAC атакующего | `ip neigh show 10.10.0.254` на `vic`; `ip link show v-atk` на `atk` | unicast ARP-reply без аутентификации перезаписывает кеш; ping-«толчок» создаёт запрос | DAI + DHCP snooping, port security, статический ARP |
+| Атакующий видит ICMP жертвы | `tcpdump -i v-atk -n icmp` | `ip_forward=1` пересылает пакеты — это MITM, а не обрыв | сегментация, arpwatch |
 
-Команда: `sudo sh private/lab02-2.1.sh`
-Ожидаемо: `10.10.0.254 ... lladdr <MAC v-atk> REACHABLE`, в `tcpdump` — `IP 10.10.0.10 > 10.10.0.254: ICMP echo request`.
+Команда: `colima ssh -- sudo sh private/lab02-2.1.sh` → `lladdr 92:15:dd:f7:8f:11 REACHABLE`, в `tcpdump` — ICMP жертвы.
 
 ## 2.2 Перехват TLS: `mitmproxy` + `arpspoof`
 
 | Что показать | Чем доказать | Что объяснить | Защита |
 |---|---|---|---|
-| Расшифрованный POST с логином и паролем | `MITM_POST ... username=bot&password=SuperSecret123` в `/tmp/lab2-mitm-post.log` | ARP-spoof заводит трафик в `atk`; `iptables REDIRECT 443→8080`; `mitmdump` терминирует TLS своим сертификатом | HSTS, certificate pinning, TLS 1.3, запрет `-k`/`verify=False` в клиентах |
-| Клиент принял подменённый сертификат | `curl -k --resolve instagram.local:443:10.10.0.254` | без доверия к CA mitmproxy расшифровки не будет; поэтому демо на локальном клоне | контроль доверенных CA на хостах, мониторинг egress, DAI |
+| Сертификат жертвы подменён | `openssl s_client -servername instagram.com`: `issuer=mitmproxy`, `subject=instagram.com` | mitmproxy переиздал сертификат своим CA и терминирует TLS | контроль CA, pinning, HSTS |
+| Клиент прошёл проверку без `-k` | `curl --cacert mitmproxy-ca-cert.pem` → `GET 200`, `POST 200` | модель корпоративного TLS-inspection: доверие CA = расшифровка | запрет установки сторонних CA, мониторинг egress |
+| Расшифрованный POST с паролем | `MITM_POST https://instagram.com/login username=bot&password=SuperSecret123` | две TLS-сессии: жертва↔mitm, mitm↔сервер | TLS 1.3 не спасает от подмены доверия; спасает pinning |
+| Техника на реальном сервере | `lab02-2.2-real.sh` → `MITM_POST https://httpbin.org/post ...` | upstream — настоящий внешний IP (`3.221.253.123:443`) | — |
 
-Команда: `sudo sh private/lab02-2.2.sh`
-Ожидаемо: сайт отвечает `Welcome, bot`, затем в логе mitm — расшифрованный POST.
+Команда: `colima ssh -- sudo sh private/lab02-2.2.sh`.
+Граница: приватного ключа Instagram нет — подменяется цепочка доверия; реальный сервис запросов не получает.
 
-Ограничение: реальный Instagram без доверия клиента к CA mitmproxy не расшифровать. Это не недостаток стенда, а свойство TLS; демонстрация показывает, почему MITM работает только при подмене доверия.
-
-## 2.3 XSS на странице Instagram-клона
+## 2.3 XSS на странице `instagram.com`
 
 | Что показать | Чем доказать | Что объяснить | Защита |
 |---|---|---|---|
-| Выполнение `<script>alert(1)</script>` | `DIALOGS ['1']` из Playwright | параметр `bio` выводится в HTML без экранирования (reflected XSS) | контекстное кодирование вывода, CSP, auto-escaping шаблонизатора |
-| Payload из задания | URL `/profile?bio=%3Cscript%3Ealert%281%29%3C/script%3E` | браузер интерпретирует данные как код | `HttpOnly`, валидация входа, отказ от `innerHTML` |
+| Выполнение `<script>alert(1)</script>` | `DIALOGS ['1']` из Playwright | `bio` отражается в HTML без экранирования | контекстное кодирование, CSP |
+| Payload из задания | URL `/profile?bio=%3Cscript%3Ealert%281%29%3C/script%3E` | reflected XSS: данные становятся кодом | auto-escaping, `HttpOnly`, отказ от `innerHTML` |
 
-Команда: `sudo sh private/lab02-2.3.sh`
-Ожидаемо: `DIALOGS ['1']`, `BODY Instagram clone`.
+Команда: `colima ssh -- sudo sh private/lab02-2.3.sh` → `DIALOGS ['1']`.
 
 ## 2.4 Фишинг: `setoolkit` Credential Harvester
 
 | Что показать | Чем доказать | Что объяснить | Защита |
 |---|---|---|---|
-| SET клонировал локальную страницу входа | `Credential Harvester is running on port 80` | Site Cloner копирует HTML и переписывает `action` формы на `http://10.10.0.66` | phishing-resistant MFA (WebAuthn), обучение, проверка домена |
-| Перехваченные креды | `username=victim`, `password=Hunter2!` в `/opt/set/src/logs/harvester.log` | жертва отправляет форму на сервер атакующего; SET логирует POST | password manager, MFA, email-аутентификация, takedown-процесс |
+| SET клонировал страницу | `Credential Harvester is running on port 80` | Site Cloner переписывает `action` формы на атакующего | WebAuthn/passkeys, обучение |
+| Перехваченные креды | `/opt/set/src/logs/harvester.log`: `username=victim`, `password=Hunter2!` | жертва не проверяет адрес — пароль уходит атакующему | password manager, DMARC, takedown |
 
-Команда: `sudo sh private/lab02-2.4.sh`
-Ожидаемо: `harvester ready`, `GET 200`, в логе — `username=victim` и `password=Hunter2!`.
+Команда: `colima ssh -- sudo sh private/lab02-2.4.sh` → `harvester ready`, креды в логе.
 
 ## Минимальный набор для каждого пункта
 
 - Схема: кто с кем говорит, через какой интерфейс, где снято.
 - Время и версия инструментов.
-- Обезличенные адреса/идентификаторы, если они не нужны для вывода.
 - Наблюдение: конкретные строки/пакеты/коды ответа.
 - Вывод: что подтверждено, что осталось предположением.
 - Защита: что настроить и как проверить локально.
