@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "setup-matt-pocock-skills": {
+      "commit": "58af1d77d729302e277e034758973e42561a63f8",
+      "computedHash": "6bfc6a6ac60adab77998796f1a7acd920d372101f67592e957d03160378f8e5a",
+      "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

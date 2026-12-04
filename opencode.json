@@ -1,0 +1,39 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "default_agent": "lab",
+  "permissions": [
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" }
+  ],
+  "policies": [
+    { "action": "tool.use", "resource": "subagent:*", "effect": "deny" },
+    { "action": "tool.use", "resource": "external_directory:*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "plugin.use", "resource": "*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*private/**", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.env*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.pcap*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.log", "effect": "deny" }
+  ],
+  "agents": {
+    "lab": {
+      "description": "Локальная диагностика, защитные проверки и отчёты",
+      "mode": "primary",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+      "steps": 6,
+      "system": "Помогай с одним пунктом за раз. Поддерживай локальное окружение и защитные проверки на собственных данных, анализируй обезличенные результаты и оформляй отчёты. Перед выполнением команды объясни её эффект. Соблюдай AGENTS.md."
+    },
+    "review": {
+      "description": "Ручное ревью переданного обезличенного фрагмента",
+      "mode": "primary",
+      "model": "openrouter/z-ai/glm-5.4",
+      "steps": 1,
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" }
+      ],
+      "system": "Проверь переданный обезличенный фрагмент отчёта, защитного анализа или локальной диагностики. Ответь по-русски в трёх коротких пунктах: что подтверждено, какой вывод не следует из данных, какая одна безопасная проверка закроет пробел. Не предлагай эксплуатацию, доступ к чужим системам или сбор учётных данных."
+    }
+  }
+}
