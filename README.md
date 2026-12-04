@@ -2,11 +2,9 @@
 
 ## Запуск до первой пары
 
-Из каталога, где лежит `labs.bundle`, клонируй подготовленный репозиторий в отдельную папку.
+Если репозиторий уже развёрнут, запусти команды из его корня. Для переноса на другую машину сохрани `labs.bundle` и клонируй его командой `git clone -b main ./labs.bundle computer_security_labs`.
 
 ```sh
-git clone -b main ./labs.bundle ../computer_security_labs
-cd ../computer_security_labs
 git switch lab/03-tunnels
 sh scripts/preflight.sh
 opencode --standalone
@@ -40,7 +38,7 @@ opencode --standalone
 
 3. Запиши результат в `LAB.md` или свой отчёт. Для исходных журналов, захватов трафика и других локальных материалов есть игнорируемый каталог `private/`. Перед вложением проверь содержимое вручную.
 
-Настроены навыки `lab-preflight`, `lab-evidence` и установленный `setup-matt-pocock-skills`. Настройки Matt Pocock находятся в `docs/agents/`. [Документация OpenCode по навыкам](https://opencode.ai/docs/skills/)
+Для диагностики и отчётов доступны `@lab-preflight` и `@lab-evidence`. Настройка Matt Pocock уже применена. Чтобы пересмотреть трекер или структуру документации, вызови `@setup-matt-pocock-skills` в запросе к агенту `lab`. Текущие настройки находятся в `docs/agents/`. [Документация OpenCode по навыкам](https://opencode.ai/docs/skills/)
 
 ## Ветки и три пары
 
