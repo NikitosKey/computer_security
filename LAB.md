@@ -121,13 +121,27 @@ mitmdump --mode transparent --listen-port 8080 --ssl-insecure -s /tmp/mitm-post.
 ip neigh show 10.10.0.254
 # 10.10.0.254 ... lladdr 92:15:dd:f7:8f:11   ← MAC атакующего
 
+# подменённый сертификат, который mitmproxy отмолотил на лету (от имени жертвы)
 openssl s_client -connect www.instagram.com:443 -servername www.instagram.com </dev/null 2>/dev/null \
-  | openssl x509 -noout -issuer -subject
+  | openssl x509 -noout -issuer -subject -dates
 # issuer=CN = mitmproxy, O = mitmproxy
-# subject=CN = ...instagram.com
+# subject=CN = *.www.instagram.com, O = "Meta Platforms, Inc."
+# notBefore=... 2026 GMT — свежий: mitmproxy выпустил его прямо сейчас
 ```
 
 Вывод: жертва идёт на настоящий instagram.com, но сертификат ей выдал mitmproxy — сгенерировал на лету и подписал своим ключом. Оригинальный ключ Instagram не нужен: подменяется цепочка доверия.
+
+**Сравнение с настоящим сертификатом (в T1, напрямую, без атаки):**
+
+```sh
+openssl s_client -connect www.instagram.com:443 -servername www.instagram.com </dev/null 2>/dev/null \
+  | openssl x509 -noout -issuer -subject -dates
+# issuer=... DigiCert Global G2 ...
+# subject=CN = *.www.instagram.com, O = "Meta Platforms, Inc."
+# notBefore=Sep ... 2026 — выпущен давно
+```
+
+Разница видна глазами: настоящий подписан DigiCert и выпущен давно; подменённый подписан `mitmproxy` и выпущен «только что». mitmproxy делает это сам: при первом запуске он создал свой CA в `/root/.mitmproxy/`, при каждом соединении во время arpspoof подключается к настоящему серверу, копирует subject/SAN его сертификата и отмолотил клон, подписанный своим ключом. Никаких openssl-команд от атакующего не требуется — `ls -la /root/.mitmproxy/` показывает CA, который mitmproxy поддерживает сам.
 
 **T3 — браузер жертвы (нормальный такой, ничего не устанавливает):**
 
